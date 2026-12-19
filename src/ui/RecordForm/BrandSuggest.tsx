@@ -29,6 +29,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type CompositionEvent,
@@ -63,6 +64,7 @@ export function BrandSuggest({
   const inputId = useId()
   const listboxId = useId()
   const optionPrefix = useId()
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   // 変換中フラグ。**「該当なし」を出さない**ためだけに使う(候補の表示は止めない)
@@ -98,6 +100,21 @@ export function BrandSuggest({
     setOpen(false)
     setActive(-1)
     onPick(hit)
+  }
+
+  /**
+   * 候補を**押して**選んだあと、指で触る端末ではキーボードを閉じる(B132)。
+   *
+   * 行の `onMouseDown` は選択を取りこぼさないために既定動作(フォーカス移動)を止めているので、
+   * 欄がフォーカスを持ったまま残る。iPhone ではキーボードが開きっぱなしになり、次に押す
+   * 評価も、下端に固定した「保存」もその下に隠れる。
+   *
+   * **マウスの端末では離れない** — フォーカスが body に落ちると、直後の Escape が
+   * モーダル(`Overlay` の onKeyDown)に届かなくなる。矢印と Enter での確定も今のまま。
+   */
+  function pickByPress(hit: SuggestHit) {
+    pick(hit)
+    if (window.matchMedia?.('(pointer: coarse)').matches) inputRef.current?.blur()
   }
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
@@ -163,6 +180,7 @@ export function BrandSuggest({
         {label}
       </label>
       <input
+        ref={inputRef}
         id={inputId}
         type="text"
         role="combobox"
@@ -183,7 +201,7 @@ export function BrandSuggest({
         onCompositionEnd={handleCompositionEnd}
         onKeyDown={handleKeyDown}
         placeholder="銘柄名で検索"
-        className="mt-1 w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-faint"
+        className="mt-1 w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-base text-ink placeholder:text-ink-faint pointer-fine:text-sm"
       />
 
       {listOpen && (
@@ -204,7 +222,7 @@ export function BrandSuggest({
               // click まで待つと先に blur が走ってリストが閉じ、選択が落ちる
               onMouseDown={(event) => {
                 event.preventDefault()
-                pick(hit)
+                pickByPress(hit)
               }}
               className={`${OPTION} ${index === activeIndex ? 'bg-surface-raised' : ''}`}
             >

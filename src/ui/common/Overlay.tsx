@@ -44,6 +44,12 @@ type Props = {
   describedBy?: string
   /** 見出し行の「閉じる」ボタンを出すか。ConfirmDialog は自前の操作を持つので false */
   showClose?: boolean
+  /**
+   * 下端に固定する枠(B132)。**本文と一緒にスクロールしない** — 長いフォームの確定ボタンを置く。
+   * 本文の中で `sticky` にしないのは、スクロール領域の下余白(ホームバーの分)の帯に
+   * 本文が透けて見えるため。渡したときは、その余白をこの枠が引き受ける。
+   */
+  footer?: ReactNode
   /** パネルの寸法だけを外から与える(色や枠線はここで固定する) */
   panelClassName?: string
 }
@@ -125,6 +131,7 @@ export function Overlay({
   children,
   describedBy,
   showClose = true,
+  footer,
   panelClassName = SHEET,
 }: Props) {
   const headingId = useId()
@@ -270,9 +277,20 @@ export function Overlay({
             </button>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+        <div
+          className={
+            footer === undefined
+              ? 'min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]'
+              : 'min-h-0 flex-1 overflow-y-auto'
+          }
+        >
           {children}
         </div>
+        {footer !== undefined && (
+          <div className="shrink-0 border-t border-line bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,

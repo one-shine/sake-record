@@ -450,3 +450,38 @@ describe('矢印キーで動いた候補の追従(B106)', () => {
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   })
 })
+
+// 選んだ後もキーボードが開いたままだと、下端に固定した「保存」がその下に隠れる(B132)
+describe('候補を押したあとのキーボード(B132)', () => {
+  function pointer(coarse: boolean) {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+    }))
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('指で触る端末では、欄を離れてキーボードを閉じる', async () => {
+    pointer(true)
+    const user = userEvent.setup()
+    render(<Harness />)
+
+    await user.type(input(), SAME_NAME)
+    await user.click(screen.getAllByRole('option')[0]!)
+
+    expect(input()).not.toHaveFocus()
+  })
+
+  // 離れると、直後の Escape がモーダルに届かなくなる
+  it('マウスの端末ではフォーカスを残す', async () => {
+    pointer(false)
+    const user = userEvent.setup()
+    render(<Harness />)
+
+    await user.type(input(), SAME_NAME)
+    await user.click(screen.getAllByRole('option')[0]!)
+
+    expect(input()).toHaveFocus()
+  })
+})

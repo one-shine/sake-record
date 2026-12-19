@@ -366,7 +366,7 @@ export function LinkBrandPanel({
               }}
               autoComplete="off"
               disabled={busy !== null}
-              className="mt-1.5 block w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-sm text-ink disabled:opacity-50"
+              className="mt-1.5 block w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-base text-ink disabled:opacity-50 pointer-fine:text-sm"
             />
             <CandidateList
               rows={searchList}

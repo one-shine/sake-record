@@ -100,6 +100,9 @@ export type TimelineSeed = {
   status?: LinkStatus | null
 }
 
+/** いま足した記録の知らせ(B131)。文面は App が組み、この画面は一覧に出ているかだけを足す */
+export type SavedNotice = { id: string; text: string }
+
 type Props = {
   /** 表示する記録。順序は問わない(この画面が `byNewestFirst` で並べ直す) */
   records: readonly SakeRecord[]
@@ -150,6 +153,13 @@ type Props = {
    * 使い切ったことを親へ返して空に戻してもらう。
    */
   onSeedConsumed?: () => void
+  /**
+   * いま足した記録の知らせ(B131)。**この画面で出すのは、見えているかどうかを
+   * 知っているのがここだけだから** — 検索や絞り込みを掛けたまま足すと、新しい記録が
+   * 一覧に出ないので、保存に失敗したように見えていた。
+   */
+  savedNotice?: SavedNotice | null
+  onDismissSaved?: () => void
 }
 
 /**
@@ -180,6 +190,10 @@ export type RatingFilter = { value: Rating | null } | null
 /** 写真の絞り込み。`null` は「絞り込みなし」、`{ value: true }` は「写真がある記録だけ」 */
 type PhotoFilter = { value: boolean } | null
 
+/** 知らせの中の操作。App の通知の `QUIET_BUTTON` と同じ見た目 */
+const NOTICE_BUTTON =
+  'whitespace-nowrap rounded border border-line-strong px-2.5 py-1.5 text-xs text-ink'
+
 type FacetItem = { key: string; label: string; count: number; help?: string }
 
 export function Timeline({
@@ -192,6 +206,8 @@ export function Timeline({
   flavorTags,
   initialFilter,
   onSeedConsumed,
+  savedNotice = null,
+  onDismissSaved,
 }: Props) {
   const [query, setQuery] = useState(initialFilter?.query ?? '')
   const [year, setYear] = useState<string | null>(initialFilter?.year ?? null)
@@ -348,6 +364,12 @@ export function Timeline({
     )
   }
 
+  // 読み直す前は `records` にまだ居ない。**居ないことと、条件で隠れていることを混ぜない**
+  const savedHidden =
+    savedNotice !== null &&
+    records.some((record) => record.id === savedNotice.id) &&
+    !visible.some((record) => record.id === savedNotice.id)
+
   const attributeRows = [
     facets.years,
     facets.prefectures,
@@ -368,13 +390,34 @@ export function Timeline({
       aria-label="記録の時系列"
       className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-4"
     >
+      {savedNotice !== null && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded border border-ok-line bg-ok-surface px-3 py-2">
+          <div role="status" className="min-w-0 text-xs leading-relaxed text-ok-ink">
+            <p>{savedNotice.text}</p>
+            {savedHidden && <p>いまの検索・絞り込みに合わないので、下の一覧には出ていない。</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {savedHidden && (
+              <button type="button" onClick={clearAll} className={NOTICE_BUTTON}>
+                条件を解除して見る
+              </button>
+            )}
+            {onDismissSaved !== undefined && (
+              <button type="button" onClick={onDismissSaved} className={NOTICE_BUTTON}>
+                閉じる
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <input
         type="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         aria-label="銘柄・スペック・場所・メモを検索"
         placeholder="銘柄・スペック・場所・メモを検索"
-        className="w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-faint"
+        className="w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-base text-ink placeholder:text-ink-faint pointer-fine:text-sm"
       />
 
       {/* 対で折り返しを直す: 行に flex-wrap + gap-y、原子ラベル(件数・ボタン・チップ)に nowrap */}

@@ -15,10 +15,11 @@
 // - **削除の確認 UI**。`../common/ConfirmDialog.tsx` を使う(OS 既定の `confirm()` は使わない)。
 // - **編集フォームと手動紐付けの画面**。押されたことを親に渡すだけ。
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { BreweryArticle, BreweryArticles } from '../../domain/breweryNote.ts'
 import { rankFlavorTagsByRarity } from '../../domain/flavorProfile.ts'
 import { brandPresence, type BrandPresence } from '../../domain/brandPresence.ts'
+import { formatDrankOn } from '../../domain/formatDate.ts'
 import { recordTitle } from '../../domain/recordTitle.ts'
 import { normalizePrefecture } from '../../domain/prefecture.ts'
 import type {
@@ -164,6 +165,36 @@ export function RecordDetail({
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const confirmingDelete = confirmingId === record.id
 
+  // --- 書きかけのメモの保護(B130) ---
+  //
+  // 欄の文字は `NoteEditor` の state にしか無く、この画面を閉じると確認なしに消えていた。
+  // **閉じる・移る操作を持つのはこの画面**なので、確認もここで1回だけ挟む。
+  // 「同じ銘柄の記録」は通さない — 宛先が同じなので欄が作り直されず、文字が残る。
+  // **編集と紐付けは通す。** 上に重なるだけでこの画面は残るが、あちらで銘柄を変えると
+  // 宛先が変わって欄ごと作り直され、書いた文が黙って消える。
+  const [unsaved, setUnsaved] = useState({ brand: false, brewery: false })
+  const reportBrand = useCallback((value: boolean) => {
+    setUnsaved((current) => (current.brand === value ? current : { ...current, brand: value }))
+  }, [])
+  const reportBrewery = useCallback((value: boolean) => {
+    setUnsaved((current) => (current.brewery === value ? current : { ...current, brewery: value }))
+  }, [])
+  const hasUnsavedNote = unsaved.brand || unsaved.brewery
+  /** 破棄の確認待ちの操作。`null` = 確認していない */
+  const [leaving, setLeaving] = useState<{ run: () => void } | null>(null)
+  /** 破棄するたびに増やして欄を作り直す。次の記録が同じ銘柄だと `key` が変わらず文字が残る */
+  const [noteEpoch, setNoteEpoch] = useState(0)
+
+  /** 離れる操作の共通の入口。**離れなかったら `false`**(戻るボタンのとき Overlay が積み直す。B81) */
+  function leave(run: () => void): boolean {
+    if (hasUnsavedNote) {
+      setLeaving({ run })
+      return false
+    }
+    run()
+    return true
+  }
+
   // 表示名の決め方は `domain/recordTitle.ts` の1本(B37)。**空文字を画面に出さない**のと、
   // 「名前が無い」ことを呼び側が文の形に反映できるのがここを通す理由
   const title = recordTitle(record)
@@ -182,7 +213,7 @@ export function RecordDetail({
       : tables.flavorChartByBrandId.get(record.sakenowaBrandId)
 
   return (
-    <Overlay title="記録の詳細" onClose={onClose}>
+    <Overlay title="記録の詳細" onClose={() => leave(onClose)}>
       <article className="px-4 py-4">
         {/* 日付は等幅数字(index.css の font-variant-numeric)で縦に揃う */}
         <time dateTime={record.drankOn} className="text-xs text-ink-muted">
@@ -199,7 +230,7 @@ export function RecordDetail({
           {onOpenLinkHelp !== undefined && (
             <button
               type="button"
-              onClick={onOpenLinkHelp}
+              onClick={() => leave(onOpenLinkHelp)}
               className="whitespace-nowrap rounded border border-line-strong px-2 py-0.5 text-xs text-ink-muted"
             >
               バッジの意味
@@ -300,14 +331,22 @@ export function RecordDetail({
         )}
 
         {notes !== undefined && (
-          <Notes brand={brand} brewery={brewery} presence={presence} source={notes} />
+          <Notes
+            key={noteEpoch}
+            brand={brand}
+            brewery={brewery}
+            presence={presence}
+            source={notes}
+            onBrandUnsaved={reportBrand}
+            onBreweryUnsaved={reportBrewery}
+          />
         )}
 
         {/* 短いボタン文言は語中で折らせない。行側は flex-wrap + gap-y で受ける */}
         <div className="mt-6 flex flex-wrap gap-x-2 gap-y-2 border-t border-line pt-4">
           <button
             type="button"
-            onClick={() => onEdit(record)}
+            onClick={() => leave(() => onEdit(record))}
             className="whitespace-nowrap rounded border border-line-strong px-3 py-1.5 text-xs text-ink"
           >
             編集
@@ -315,7 +354,7 @@ export function RecordDetail({
           {onLink !== undefined && (
             <button
               type="button"
-              onClick={() => onLink(record)}
+              onClick={() => leave(() => onLink(record))}
               className="whitespace-nowrap rounded border border-line-strong px-3 py-1.5 text-xs text-ink"
             >
               {isLinkedStatus(record.linkStatus) ? '紐付けを見直す' : '手動で紐付ける'}
@@ -341,7 +380,7 @@ export function RecordDetail({
             {onPrev !== undefined && (
               <button
                 type="button"
-                onClick={onPrev}
+                onClick={() => leave(onPrev)}
                 className="whitespace-nowrap rounded border border-line-strong px-3 py-1.5 text-xs text-ink"
               >
                 前の記録
@@ -350,7 +389,7 @@ export function RecordDetail({
             {onNext !== undefined && (
               <button
                 type="button"
-                onClick={onNext}
+                onClick={() => leave(onNext)}
                 className="whitespace-nowrap rounded border border-line-strong px-3 py-1.5 text-xs text-ink"
               >
                 次の記録
@@ -366,13 +405,29 @@ export function RecordDetail({
           // **名前が無いときは鉤括弧を外す。** 中に代替の語を入れると、それが記録に
           // 書かれた銘柄名のように読める(空の鉤括弧を出していたのが B37)
           message={
-            title.named
+            (title.named
               ? `${formatDrankOn(record.drankOn)}の「${title.text}」を削除する。取り消せない。`
-              : `${formatDrankOn(record.drankOn)}の${title.text}を削除する。取り消せない。`
+              : `${formatDrankOn(record.drankOn)}の${title.text}を削除する。取り消せない。`) +
+            (hasUnsavedNote ? '保存していない書きかけのメモも消える。' : '')
           }
           confirmLabel="削除する"
           onConfirm={() => onDelete(record)}
           onCancel={() => setConfirmingId(null)}
+        />
+      )}
+
+      {leaving !== null && (
+        <ConfirmDialog
+          title="書きかけのメモを破棄する"
+          message="銘柄・蔵元のメモに、保存していない変更がある。このまま離れると消える。"
+          confirmLabel="破棄する"
+          cancelLabel="メモに戻る"
+          onConfirm={() => {
+            setLeaving(null)
+            setNoteEpoch((current) => current + 1)
+            leaving.run()
+          }}
+          onCancel={() => setLeaving(null)}
         />
       )}
     </Overlay>
@@ -483,13 +538,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function Absent({ label = NOT_RECORDED }: { label?: string }) {
   return <span className="text-ink-faint">{label}</span>
-}
-
-/** `YYYY-MM-DD` を和文に。**形が違う値は加工せずそのまま出す**(勝手に補正して隠さない) */
-function formatDrankOn(drankOn: string): string {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(drankOn)
-  if (parts === null) return drankOn
-  return `${String(Number(parts[1]))}年${String(Number(parts[2]))}月${String(Number(parts[3]))}日`
 }
 
 function clampPercent(value: number): number {
@@ -693,11 +741,15 @@ function Notes({
   brewery,
   presence,
   source,
+  onBrandUnsaved,
+  onBreweryUnsaved,
 }: {
   brand: SakenowaBrand | undefined
   brewery: SakenowaBrewery | undefined
   presence: BrandPresence
   source: NoteSource
+  onBrandUnsaved: (unsaved: boolean) => void
+  onBreweryUnsaved: (unsaved: boolean) => void
 }) {
   return (
     <section className="mt-6 border-t border-line pt-4">
@@ -722,6 +774,7 @@ function Notes({
             value={source.textOf('brand', brand.id) ?? null}
             onSave={(text) => source.onSave({ target: 'brand', targetId: brand.id, text })}
             onDelete={() => source.onDelete('brand', brand.id)}
+            onUnsavedChange={onBrandUnsaved}
           />
           {brewery === undefined ? (
             // 蔵元が引けないのは表が読めていないときだけ。**銘柄側だけ書ける状態にする**
@@ -736,6 +789,7 @@ function Notes({
               value={source.textOf('brewery', brewery.id) ?? null}
               onSave={(text) => source.onSave({ target: 'brewery', targetId: brewery.id, text })}
               onDelete={() => source.onDelete('brewery', brewery.id)}
+              onUnsavedChange={onBreweryUnsaved}
             />
           )}
         </>

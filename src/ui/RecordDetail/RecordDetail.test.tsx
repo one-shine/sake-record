@@ -68,10 +68,13 @@ function renderDetail(
     notes?: NoteSource
     onPhotoUnreadable?: (recordId: string) => void
     onOpenLinkHelp?: () => void
+    onNext?: () => void
+    onPrev?: () => void
+    onLink?: () => void
     sameBrand?: { records: readonly SakeRecord[]; onOpen: (recordId: string) => void }
   } = {},
 ) {
-  render(
+  return render(
     <RecordDetail
       record={record}
       tables={tables}
@@ -81,6 +84,9 @@ function renderDetail(
       onEdit={handlers.onEdit ?? (() => undefined)}
       onPhotoUnreadable={handlers.onPhotoUnreadable}
       onOpenLinkHelp={handlers.onOpenLinkHelp}
+      onNext={handlers.onNext}
+      onPrev={handlers.onPrev}
+      onLink={handlers.onLink}
       onDelete={handlers.onDelete ?? (() => undefined)}
       sameBrand={handlers.sameBrand}
     />,
@@ -794,5 +800,182 @@ describe('同じ銘柄の記録(B125)', () => {
       sameBrand: { records: [], onOpen: () => undefined },
     })
     expect(screen.queryByRole('heading', { name: '同じ銘柄の記録' })).toBeNull()
+  })
+})
+
+// **書きかけの銘柄・蔵元のメモが、閉じるだけで黙って消えていた(B130)。** 本番ビルドで観測:
+// 打って「閉じる」→ 開き直すと空。記録フォームには破棄の確認と退避(B88)があるのに、
+// こちらは「保存していない変更がある」の小さな文だけで、閉じる操作は素通しだった。
+describe('書きかけのメモを黙って捨てない(B130)', () => {
+  const brandNote = () => screen.getByLabelText('カクウ（銘柄）のメモ')
+  const breweryNote = () => screen.getByLabelText('架空酒造（蔵元）のメモ')
+  const confirmTitle = { name: '書きかけのメモを破棄する' }
+
+  it.each([
+    ['銘柄', brandNote],
+    ['蔵元', breweryNote],
+  ])('%sのメモが書きかけなら、閉じる前に確認する', async (_, field) => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderDetail(makeRecord(), makeTables(), { notes: noteSource(), onClose })
+
+    await user.type(field(), '書きかけ')
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
+
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', confirmTitle)).toBeInTheDocument()
+
+    // 戻れば打った文字が残っている
+    await user.click(screen.getByRole('button', { name: 'メモに戻る' }))
+    expect(screen.queryByRole('dialog', confirmTitle)).toBeNull()
+    expect(field()).toHaveValue('書きかけ')
+
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
+    await user.click(screen.getByRole('button', { name: '破棄する' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  // 片方だけを見る実装だと、もう片方を保存した瞬間に残りが素通しになる
+  it('片方を元に戻しても、もう片方が書きかけなら確認する', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderDetail(makeRecord(), makeTables(), { notes: noteSource(), onClose })
+
+    await user.type(brandNote(), 'あ')
+    await user.type(breweryNote(), 'い')
+    await user.clear(breweryNote())
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
+
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  // 編集と紐付けは銘柄を変えうる。変わると欄ごと作り直されて、書いた文が黙って消える
+  it.each([['編集'], ['紐付けを見直す'], ['前の記録']])('「%s」も同じ確認を通す', async (name) => {
+    const user = userEvent.setup()
+    const go = vi.fn()
+    renderDetail(makeRecord(), makeTables(), {
+      notes: noteSource(),
+      onEdit: go,
+      onLink: go,
+      onPrev: go,
+    })
+
+    await user.type(brandNote(), '書きかけ')
+    await user.click(screen.getByRole('button', { name }))
+    expect(go).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '破棄する' }))
+    expect(go).toHaveBeenCalledTimes(1)
+  })
+
+  // 戻るボタンではエントリが既に消費されている。**閉じなかったと返さないと積み直されず**、
+  // 確認が同じ深さに乗って出直し続ける(B81)
+  it('端末の戻るでも確認し、履歴のエントリを積み直す', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window.history, 'back').mockImplementation(() => {})
+    window.history.replaceState(null, '', window.location.href)
+    const onClose = vi.fn()
+    renderDetail(makeRecord(), makeTables(), { notes: noteSource(), onClose })
+    await user.type(brandNote(), '書きかけ')
+    const pushState = vi.spyOn(window.history, 'pushState')
+
+    fireEvent(window, new PopStateEvent('popstate', { state: null }))
+
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await screen.findByRole('dialog', confirmTitle)).toBeInTheDocument()
+    // 詳細の積み直しと、確認ダイアログの分
+    expect(pushState).toHaveBeenCalledTimes(2)
+    vi.restoreAllMocks()
+  })
+
+  // 起動時の同期は詳細を開いたあとに終わりうる。本人は何も書いていない
+  it.each([
+    ['別の端末で書き換わった', '新しい文'],
+    ['別の端末で消された', null],
+  ])('同期で保存側が%sだけなら、書きかけと言わず欄を追随させる', async (_, next) => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const key = `brand:${String(BRAND_ID)}`
+    const detail = (saved: Record<string, string>) => (
+      <RecordDetail
+        record={makeRecord()}
+        tables={makeTables()}
+        notes={noteSource({}, saved)}
+        onClose={onClose}
+        onEdit={() => undefined}
+        onDelete={() => undefined}
+      />
+    )
+    const { rerender } = render(detail({ [key]: '古い文' }))
+    rerender(detail(next === null ? {} : { [key]: next }))
+
+    expect(brandNote()).toHaveValue(next ?? '')
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('書きかけの最中に保存側が変わっても、打った文は消さない', async () => {
+    const user = userEvent.setup()
+    const key = `brand:${String(BRAND_ID)}`
+    const detail = (text: string) => (
+      <RecordDetail
+        record={makeRecord()}
+        tables={makeTables()}
+        notes={noteSource({}, { [key]: text })}
+        onClose={() => undefined}
+        onEdit={() => undefined}
+        onDelete={() => undefined}
+      />
+    )
+    const { rerender } = render(detail('古い文'))
+    await user.type(brandNote(), 'に足した')
+    rerender(detail('新しい文'))
+
+    expect(brandNote()).toHaveValue('古い文に足した')
+  })
+
+  it('「次の記録」と「バッジの意味」も同じ確認を通す', async () => {
+    const user = userEvent.setup()
+    const onNext = vi.fn()
+    const onOpenLinkHelp = vi.fn()
+    renderDetail(makeRecord(), makeTables(), { notes: noteSource(), onNext, onOpenLinkHelp })
+
+    await user.type(brandNote(), '書きかけ')
+    await user.click(screen.getByRole('button', { name: 'バッジの意味' }))
+    expect(onOpenLinkHelp).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'メモに戻る' }))
+
+    await user.click(screen.getByRole('button', { name: '次の記録' }))
+    expect(onNext).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '破棄する' }))
+
+    expect(onNext).toHaveBeenCalledTimes(1)
+    // 次の記録が同じ銘柄だと欄は作り直されない。**破棄すると答えた文を残さない**
+    expect(brandNote()).toHaveValue('')
+  })
+
+  it('何も書いていなければ確認しない', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderDetail(makeRecord(), makeTables(), {
+      notes: noteSource({}, { [`brand:${String(BRAND_ID)}`]: '保存済み' }),
+      onClose,
+    })
+
+    // 空にしただけでは保存済みのメモは消えない = 失うものが無い
+    await user.clear(brandNote())
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('削除の確認で、書きかけのメモも消えると言う', async () => {
+    const user = userEvent.setup()
+    renderDetail(makeRecord(), makeTables(), { notes: noteSource() })
+
+    await user.type(brandNote(), '書きかけ')
+    await user.click(screen.getByRole('button', { name: '削除' }))
+
+    expect(screen.getByText(/書きかけのメモも消える/)).toBeInTheDocument()
   })
 })

@@ -298,7 +298,7 @@ describe('銘柄の紐付け', () => {
     // 候補リストを閉じてから見る(リストの行にも県名が出るので混ざらないようにする)
     await user.keyboard('{Escape}')
 
-    expect(screen.getByText('未紐付け')).toBeInTheDocument()
+    expect(screen.getByText(/このまま保存すると未紐付けになる/)).toBeInTheDocument()
     // **推定で埋めない**: 名前が一致していてもフレーバーも蔵元も出さない
     for (const value of CHART_VALUES) expect(screen.queryByText(value)).toBeNull()
     expect(screen.queryByText('架空酒造')).toBeNull()
@@ -750,7 +750,7 @@ describe('写真から銘柄を探す（OCR 補助）', () => {
     // **もっともらしい別銘柄を出さない**
     expect(screen.queryAllByRole('button', { name: /を銘柄にする$/ })).toHaveLength(0)
     // 紐付けは何も起きていない(推定で埋めない)
-    expect(screen.getByText('銘柄不明')).toBeInTheDocument()
+    expect(screen.getByText('銘柄は選ばなくても保存できる。')).toBeInTheDocument()
 
     // 手で選ぶ経路は生きている(OCR が外れたときのコストがゼロ)
     await pickBrand(user, 'ホシ')
@@ -1352,7 +1352,16 @@ describe('変換確定の Enter で送信しない(B98)', () => {
     const onSubmit = vi.fn()
     renderForm({ onSubmit })
 
-    await user.type(screen.getByLabelText('スペック'), '純米大吟醸{Enter}')
+    // **「保存」がフォームの送信ボタンとして結び付いていること**が、ブラウザが Enter で送信する
+    // 条件(HTML の implicit submission は form 属性で結んだボタンも数える)。user-event は
+    // フォームの子孫しか探さないので `{Enter}` では再現できない(B132 で保存を下端の枠に出した)
+    const field = screen.getByLabelText<HTMLInputElement>('スペック')
+    expect((save() as HTMLButtonElement).type).toBe('submit')
+    expect((save() as HTMLButtonElement).form).toBe(field.form)
+    expect(field.form).not.toBeNull()
+
+    await user.type(field, '純米大吟醸')
+    field.form!.requestSubmit()
 
     expect(onSubmit).toHaveBeenCalledTimes(1)
   })
@@ -1445,5 +1454,85 @@ describe('評価のタップ標的(B105)', () => {
 
     // Tailwind の `w-11` = 2.75rem = 44px。**リテラルで書く**(文字列連結で作らない)
     expect(screen.getByRole('button', { name: '評価 3' })).toHaveClass('w-11')
+  })
+})
+
+// **記録フォームの終わり方(B132)。** 保存が約1,040px下にあって最初の画面(844px)に入らず、
+// 見た目も「ファイルを選択」と同じ灰色だった。
+describe('保存がいつも見える(B132)', () => {
+  it('保存はスクロールする本文の外に置き、主ボタンの見た目にする', () => {
+    renderForm()
+
+    // 本文の中に戻すと、下まで送らないと押せない形に戻る
+    expect(save().closest('form')).toBeNull()
+    expect(save().closest('.overflow-y-auto')).toBeNull()
+    expect(save()).toHaveClass('bg-ink', 'min-h-11')
+  })
+
+  it('保存できなかった理由は、押したボタンと同じ枠に出す', async () => {
+    const user = userEvent.setup()
+    renderForm({ onSubmit: vi.fn().mockRejectedValue(new Error('容量が足りない')) })
+
+    await user.click(save())
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.closest('.overflow-y-auto')).toBeNull()
+  })
+})
+
+// iOS は 16px 未満の入力欄に触れると画面を自動で拡大する。Chromium では再現しないので、
+// **文字の大きさの指定そのもの**を見る
+describe('入力欄の文字を 16px にする(B132)', () => {
+  it('指で触る端末では、文字を打つ欄がすべて 16px', () => {
+    renderForm()
+
+    const fields = [
+      ...document.querySelectorAll<HTMLElement>('input:not([type="file"]), textarea'),
+    ]
+    // 日付3 + 銘柄 + スペック + 場所 + メモ
+    expect(fields).toHaveLength(7)
+    for (const field of fields) {
+      expect(field).toHaveClass('text-base')
+      expect(field).not.toHaveClass('text-sm')
+    }
+  })
+})
+
+// 何も入れていないのに「判読できていない」、候補が並んでいるのに「該当が無い」と言っていた
+describe('銘柄を選ぶ前の案内(B132)', () => {
+  it('新規で空のうちは、選ばなくても保存できるとだけ言う', () => {
+    renderForm()
+
+    expect(screen.getByText('銘柄は選ばなくても保存できる。')).toBeInTheDocument()
+    expect(screen.queryByText(/判読できていない/)).toBeNull()
+  })
+
+  it('候補が出ている最中に「該当が無い」と言わない', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.type(brandField(), 'カクウ')
+
+    expect(screen.getAllByRole('option').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/該当が無い/)).toBeNull()
+    expect(screen.getByText(/このまま保存すると未紐付けになる/)).toBeInTheDocument()
+  })
+
+  it('新規でも、選んだ後に表記を変えたら紐付けが外れたと言う', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await pickBrand(user, 'カクウ')
+    await user.type(brandField(), 'あ')
+
+    expect(screen.getByText(/表記を変えたので紐付けを外した/)).toBeInTheDocument()
+  })
+
+  it('編集中は、いまの紐付けの状態を今までどおり出す', () => {
+    renderForm({
+      record: makeRecord({ sakenowaBrandId: null, brandName: null, linkStatus: 'unlinked' }),
+    })
+
+    expect(screen.getByText('未紐付け')).toBeInTheDocument()
   })
 })

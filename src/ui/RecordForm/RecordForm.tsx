@@ -173,7 +173,7 @@ const FLAVOR_AXES: readonly { key: FlavorAxisKey; label: string }[] = [
 ]
 
 const TEXT_FIELD =
-  'mt-1 w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-faint'
+  'mt-1 w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-base text-ink placeholder:text-ink-faint pointer-fine:text-sm'
 const LABEL = 'text-xs text-ink-muted'
 const QUIET_BUTTON =
   'whitespace-nowrap rounded border border-line-strong px-2.5 py-1 text-xs text-ink'
@@ -375,6 +375,7 @@ export function RecordForm({
   /** 日付欄の位置。保存を押して日付が未成立だったときに、画面をそこまで送る(B104) */
   const dateRef = useRef<HTMLDivElement | null>(null)
 
+  const formId = useId()
   const specId = useId()
   const placeId = useId()
   const noteId = useId()
@@ -589,8 +590,9 @@ export function RecordForm({
       // 日付だけが必須。ここで「今日」に補正すると本人が意図しない日付が黙って入る
       setDateError('日付が成立していないので保存できない。年4桁・月・日を入れる。')
       setFormError(null)
-      // **理由の在る場所まで画面を送る**(B104)。日付欄はフォームの最上部、保存ボタンは
-      // 最下部なので、モバイルで下まで入力した状態だと「押しても何も起きない」ように見える。
+      // **理由の在る場所まで画面を送る**(B104)。日付欄はフォームの最上部で、保存ボタンは
+      // 下端に固定されている(B132)。下まで入力した状態だと理由が画面の外に出て、
+      // 「押しても何も起きない」ように見える。
       // `scrollIntoView` は jsdom に無いので optional call(下の一覧と同じ手)
       dateRef.current?.scrollIntoView?.({ block: 'start' })
       return
@@ -643,8 +645,47 @@ export function RecordForm({
   }
 
   return (
-    <Overlay title={record === null ? '記録を追加' : '記録を編集'} onClose={requestClose}>
-      <form onSubmit={handleSubmit} onKeyDown={guardImplicitSubmit} className="flex flex-col gap-4 px-4 py-4">
+    <Overlay
+      title={record === null ? '記録を追加' : '記録を編集'}
+      onClose={requestClose}
+      // **保存はスクロールさせない**(B132)。本文の末尾に置くと最初の画面に入らず、
+      // 銘柄と評価だけの最短の記録でも毎回、使わない欄を越えて下まで送ることになる。
+      // `form` の外に出るので `form={formId}` で結ぶ — Enter での送信もこの結び付きで成り立つ
+      footer={
+        <>
+          {formError !== null && (
+            <p role="alert" className="mb-2 text-xs leading-relaxed text-notice-ink">
+              {formError}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button
+              type="submit"
+              form={formId}
+              disabled={submitting}
+              className="min-h-11 min-w-32 flex-1 whitespace-nowrap rounded border border-ink bg-ink px-5 text-sm font-medium text-ink-inverted disabled:opacity-50"
+            >
+              {submitting ? '保存している' : '保存'}
+            </button>
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={submitting}
+              className="min-h-11 whitespace-nowrap rounded border border-line-strong px-4 text-sm text-ink-muted disabled:opacity-50"
+            >
+              取消
+            </button>
+            <p className="whitespace-nowrap text-xs text-ink-faint">必須は日付だけ。</p>
+          </div>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={handleSubmit}
+        onKeyDown={guardImplicitSubmit}
+        className="flex flex-col gap-4 px-4 py-4"
+      >
         {/* **勧めるだけで、押されるまで本文に入れない**(B88)。開いた瞬間に流し込むと、
             新規作成を始めたつもりの人に前回の書きかけが混ざる(しかも `dirty` が立つので
             閉じるときに破棄の確認まで出る)。いつのものかを添えて本人に選ばせる */}
@@ -718,43 +759,53 @@ export function RecordForm({
             />
           </div>
 
-          {/* 保存したら何になるかを**先に**見せる。バッジと説明は linkStatus.ts の1箇所から引く */}
-          <div className="mt-2 rounded border border-line bg-surface px-2.5 py-2">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <LinkStatusBadge status={resolved.status} />
-              <p className="min-w-0 text-xs leading-relaxed text-ink-muted">{badge.help}</p>
+          {/* 保存したら何になるかを**先に**見せる。バッジと説明は linkStatus.ts の1箇所から引く。
+              **新規でまだ選んでいない間だけは1行にする**(B132) — あの説明は保存済みの記録の
+              状態を言う文なので、何も打っていないのに「判読できていない」、候補が並んでいる
+              最中に「該当が無い」と読めていた。失敗ではなく、まだ選んでいないだけ */}
+          {record === null && link === null ? (
+            <div className="mt-2 text-xs leading-relaxed text-ink-muted">
+              <p>
+                {label === ''
+                  ? '銘柄は選ばなくても保存できる。'
+                  : '候補から選ぶと県・蔵元・フレーバーが入る。このまま保存すると未紐付けになる。'}
+              </p>
+              {linkCleared && <LinkClearedNote />}
             </div>
+          ) : (
+            <div className="mt-2 rounded border border-line bg-surface px-2.5 py-2">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <LinkStatusBadge status={resolved.status} />
+                <p className="min-w-0 text-xs leading-relaxed text-ink-muted">{badge.help}</p>
+              </div>
 
-            {link === null ? (
-              <p className="mt-1.5 text-xs leading-relaxed text-ink-faint">
-                候補から選ぶと都道府県・蔵元・フレーバー6軸が入る。選ばなくても保存できる（推定では埋めない）。
-              </p>
-            ) : (
-              <>
-                <dl className="mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
-                  <Field label="銘柄">
-                    {link.brandName ?? (
-                      <span className="text-notice-ink">
-                        さけのわのマスタに無い銘柄ID {link.brandId}
-                      </span>
-                    )}
-                  </Field>
-                  <Field label="都道府県">{link.prefecture ?? <Absent />}</Field>
-                  <Field label="蔵元">{link.breweryName ?? <Absent />}</Field>
-                </dl>
-                <Flavor chart={chart} />
-                <button type="button" onClick={clearLink} className={`mt-2 ${QUIET_BUTTON}`}>
-                  紐付けを外す
-                </button>
-              </>
-            )}
+              {link === null ? (
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-faint">
+                  候補から選ぶと都道府県・蔵元・フレーバー6軸が入る。選ばなくても保存できる（推定では埋めない）。
+                </p>
+              ) : (
+                <>
+                  <dl className="mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+                    <Field label="銘柄">
+                      {link.brandName ?? (
+                        <span className="text-notice-ink">
+                          さけのわのマスタに無い銘柄ID {link.brandId}
+                        </span>
+                      )}
+                    </Field>
+                    <Field label="都道府県">{link.prefecture ?? <Absent />}</Field>
+                    <Field label="蔵元">{link.breweryName ?? <Absent />}</Field>
+                  </dl>
+                  <Flavor chart={chart} />
+                  <button type="button" onClick={clearLink} className={`mt-2 ${QUIET_BUTTON}`}>
+                    紐付けを外す
+                  </button>
+                </>
+              )}
 
-            {linkCleared && link === null && (
-              <p className="mt-1.5 text-xs leading-relaxed text-notice-ink">
-                表記を変えたので紐付けを外した（都道府県も空になる）。候補から選び直すか、そのまま未紐付けで保存する。
-              </p>
-            )}
-          </div>
+              {linkCleared && link === null && <LinkClearedNote />}
+            </div>
+          )}
         </div>
 
         <div className="min-w-0">
@@ -833,31 +884,6 @@ export function RecordForm({
             recognize={recognizePhoto}
           />
         </div>
-
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-4">
-          <button
-            type="submit"
-            disabled={submitting}
-            className="whitespace-nowrap rounded border border-line-strong bg-surface-raised px-3 py-1.5 text-sm text-ink disabled:opacity-50"
-          >
-            {submitting ? '保存している' : '保存'}
-          </button>
-          <button
-            type="button"
-            onClick={requestClose}
-            disabled={submitting}
-            className="whitespace-nowrap rounded border border-line-strong px-3 py-1.5 text-sm text-ink-muted disabled:opacity-50"
-          >
-            取消
-          </button>
-          <p className="min-w-0 text-xs text-ink-faint">必須は日付だけ。</p>
-        </div>
-
-        {formError !== null && (
-          <p role="alert" className="text-xs leading-relaxed text-notice-ink">
-            {formError}
-          </p>
-        )}
       </form>
 
       {discarding && (
@@ -876,6 +902,15 @@ export function RecordForm({
         />
       )}
     </Overlay>
+  )
+}
+
+/** 表記を変えて紐付けが外れたことを言う。**無音で変えない**(ファイル冒頭の決定3) */
+function LinkClearedNote() {
+  return (
+    <p className="mt-1.5 text-xs leading-relaxed text-notice-ink">
+      表記を変えたので紐付けを外した（都道府県も空になる）。候補から選び直すか、そのまま未紐付けで保存する。
+    </p>
   )
 }
 

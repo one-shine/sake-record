@@ -51,7 +51,7 @@ const BUTTON =
 const PRIMARY_BUTTON =
   'whitespace-nowrap rounded border border-ink bg-ink px-3 py-1.5 text-sm font-medium text-ink-inverted disabled:opacity-50'
 const FIELD =
-  'w-full rounded border border-line-strong bg-canvas px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-faint'
+  'w-full rounded border border-line-strong bg-canvas px-2.5 py-1.5 text-base text-ink placeholder:text-ink-faint pointer-fine:text-sm'
 
 /**
  * 失敗の種類ごとに**打てる手**を書く。理由だけ出しても本人は次に何をすればいいか分からない。

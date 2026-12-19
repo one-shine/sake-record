@@ -91,7 +91,7 @@ function shiftIso(iso: string, days: number): string {
 }
 
 const FIELD =
-  'rounded border border-line-strong bg-field px-1.5 py-1 text-center text-sm text-ink'
+  'rounded border border-line-strong bg-field px-1.5 py-1 text-center text-base text-ink pointer-fine:text-sm'
 const STEP = 'whitespace-nowrap rounded border border-line-strong px-2 py-1 text-xs text-ink'
 
 export function DateInput({ value, onChange, today, errorMessage = null }: Props) {
@@ -226,8 +226,8 @@ export function DateInput({ value, onChange, today, errorMessage = null }: Props
       )}
       {errorMessage !== null && (
         // **`role="alert"` を付ける**(B104)。これは親(保存を押した側)が立てるエラーで、
-        // 保存ボタンはこの長いフォームの最下部にある。live region が無いと、押した本人には
-        // ボタン付近に何の変化も見えず、読み上げでも一切知らされない
+        // 保存ボタンは下端に固定されているので(B132)、この欄が画面の外でも押せる。
+        // live region が無いと、押した本人にはボタン付近に何の変化も見えず、読み上げでも一切知らされない
         // (すぐ上の「日付になっていない」は `role="status"` を持っているのに、
         //  **保存を止めているこちらだけ**が無言だった)。
         <p role="alert" className="mt-1 text-xs leading-relaxed text-notice-ink">

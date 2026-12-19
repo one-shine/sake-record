@@ -74,7 +74,9 @@ import { FlavorMap } from './ui/FlavorMap/FlavorMap.tsx'
 import { ImportExportPanel } from './ui/ImportExport/ImportExportPanel.tsx'
 import { BackupNag } from './ui/ImportExport/BackupNag.tsx'
 import { defaultActions, type BackupState } from './ui/ImportExport/importActions.ts'
+import { formatDrankOn } from './domain/formatDate.ts'
 import { recentBrands } from './domain/recentBrands.ts'
+import { recordTitle } from './domain/recordTitle.ts'
 import { Learn } from './ui/Learn/Learn.tsx'
 import {
   LEARN_DEFAULT_PANEL,
@@ -104,6 +106,7 @@ import {
   type FlavorTagSource,
   type TimelineCounts,
   type TimelineSeed,
+  type SavedNotice,
 } from './ui/Timeline/Timeline.tsx'
 import type { FlavorTagState } from './ui/Timeline/flavorTagFacet.ts'
 import { describeError } from './ui/common/errors.ts'
@@ -232,6 +235,15 @@ export default function App() {
   const [form, setForm] = useState<FormTarget | null>(null)
   const [linkingId, setLinkingId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  /**
+   * いま足した記録の知らせ(B131)。**どの記録かを id で持つ** — 一覧に出ているかどうかは
+   * 検索と絞り込みを持つ `Timeline` にしか分からないので、判断はあちらに任せる。
+   *
+   * 出すのは新規だけ。編集は詳細の上で開くので、閉じた先に直した値がそのまま見えている。
+   * **次の操作(記録を始める・開く・紐付ける・取り込む・タブを移る)で消す。** 残すと、
+   * 開いた先で銘柄や日付を直したあとも古い名前を言い続ける。時間では消さない(読む前に消えうる)。
+   */
+  const [savedNotice, setSavedNotice] = useState<SavedNotice | null>(null)
   /**
    * **本人が閉じるまで残る通知**(B82 / B109)。`actionError` とは別のスロットにする —
    * あちらは保存・削除・フォームを開くの成功経路が毎回 `null` に落とすので、
@@ -610,7 +622,12 @@ export default function App() {
       // 保存のたびに要求を出すことになる。
       const firstWrite = records.status === 'ready' && records.value.length === 0
       // `sourceNo` は元ログの No. なので、アプリで作った記録は null(records.ts の約束)
-      await createRecord({ ...draft, sourceNo: null })
+      const created = await createRecord({ ...draft, sourceNo: null })
+      const title = recordTitle(created)
+      setSavedNotice({
+        id: created.id,
+        text: `${formatDrankOn(created.drankOn)}の${title.named ? `「${title.text}」` : title.text}を保存した。`,
+      })
       if (firstWrite) {
         // **待たない。** 許可を尋ねるブラウザ(Firefox 等)では `persist()` が本人の応答まで
         // 解決しない。await すると「保存したのにフォームが閉じない」になる。
@@ -648,13 +665,17 @@ export default function App() {
       return
     }
     setActionError(null)
+    setSavedNotice(null)
     open()
   }
 
   return (
     <AppShell
       tab={tab}
-      onTabChange={setTab}
+      onTabChange={(next) => {
+        setSavedNotice(null)
+        setTab(next)
+      }}
       onOpenSources={() => {
         setTab('learn')
         setLearnRequest((request) => ({
@@ -683,6 +704,8 @@ export default function App() {
           tablesMessage={tables.status === 'error' ? tables.message : null}
           actionError={actionError}
           standingNotice={standingNotice}
+          savedNotice={savedNotice}
+          onDismissSaved={() => setSavedNotice(null)}
           updateHeld={updateHeld}
           onReloadForUpdate={() => {
             window.location.reload()
@@ -699,7 +722,10 @@ export default function App() {
           backupNag={
             backupState === null ? null : { ...backupState, recordCount: recordList.length }
           }
-          onOpenImport={() => setPanelOpen(true)}
+          onOpenImport={() => {
+            setSavedNotice(null)
+            setPanelOpen(true)
+          }}
           onOpenSync={() => setSyncOpen(true)}
           onCreate={() => {
             openWithTables(() => setForm({ editingId: null }))
@@ -709,12 +735,20 @@ export default function App() {
             // (ここで空のテーブルを渡すと「上流にデータが無い」と嘘をつくことになる)
             tables.status === 'ready'
               ? (record, orderedIds) => {
+                  setSavedNotice(null)
                   setSelectedId(record.id)
                   setSelectedOrder(orderedIds)
                 }
               : undefined
           }
-          onLink={tables.status === 'ready' ? (record) => setLinkingId(record.id) : undefined}
+          onLink={
+            tables.status === 'ready'
+              ? (record) => {
+                  setSavedNotice(null)
+                  setLinkingId(record.id)
+                }
+              : undefined
+          }
         />
       ) : tab === 'learn' ? (
         // **どの非同期資源も要らない唯一のタブ。** 中身は実装から引いた凡例(紐付けの5値・6軸・
@@ -856,6 +890,9 @@ type TimelineTabProps = {
   actionError: string | null
   /** 本人が閉じるまで残る通知(B82 / B109)。`actionError` と別枠なのは消され方が違うため */
   standingNotice: StandingNotice | null
+  /** いま足した記録の知らせ(B131) */
+  savedNotice: SavedNotice | null
+  onDismissSaved: () => void
   /**
    * バックアップ督促の材料(B92)。`null` = まだ読めていない / 読めなかったので出さない。
    * **経過日数の督促だけ**を出す(永続化の案内は書き出し画面の担当)。
@@ -888,6 +925,8 @@ function TimelineTab({
   tablesMessage,
   actionError,
   standingNotice,
+  savedNotice,
+  onDismissSaved,
   backupNag,
   updateHeld,
   onReloadForUpdate,
@@ -1042,6 +1081,8 @@ function TimelineTab({
       <Timeline
         initialFilter={initialFilter}
         onSeedConsumed={onSeedConsumed}
+        savedNotice={savedNotice}
+        onDismissSaved={onDismissSaved}
         records={records.value}
         counts={counts}
         flavorTags={flavorTags}

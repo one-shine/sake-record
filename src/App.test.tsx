@@ -1496,3 +1496,114 @@ describe('詳細を順に見返す(B107)', () => {
     expect(screen.queryByRole('button', { name: '次の記録' })).toBeNull()
   })
 })
+
+// **保存できたのかが画面から読めなかった(B131)。** 検索や絞り込みを掛けたまま記録を足すと、
+// フォームが閉じるだけで新しい記録は一覧に出ない(本番ビルドで観測。`該当 1本 / 全 28本`)。
+// 失敗したように見えるので、二重に入れる原因になる。
+describe('保存したことを言う(B131)', () => {
+  const created = () =>
+    record({ id: 'created', drankOn: '2020-03-04', brandLabel: 'あたらしい酒', brandName: null })
+
+  /** 検索語を入れてから記録を1本足す */
+  async function saveOne(user: ReturnType<typeof userEvent.setup>, query: string) {
+    listRecordsMock.mockResolvedValue([record({ id: 'a' })])
+    getTablesMock.mockResolvedValue(syntheticTables())
+    createRecordMock.mockResolvedValue(created())
+    render(<App />)
+    await screen.findByText('全 1本')
+    if (query !== '') await user.type(screen.getByRole('searchbox'), query)
+    await user.click(screen.getByRole('button', { name: '記録する' }))
+    const dialog = await screen.findByRole('dialog', { name: '記録を追加' })
+    listRecordsMock.mockResolvedValue([created(), record({ id: 'a' })])
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+    return await screen.findByText(/「あたらしい酒」を保存した/)
+  }
+
+  it('保存した記録の日付と銘柄を出す。見えているなら条件の話はしない', async () => {
+    const user = userEvent.setup()
+    const notice = await saveOne(user, '')
+
+    await screen.findByText('全 2本')
+    expect(notice).toHaveTextContent('2020年3月4日の「あたらしい酒」を保存した。')
+    expect(notice.closest('[role="status"]')).not.toBeNull()
+    expect(screen.queryByText(/下の一覧には出ていない/)).toBeNull()
+  })
+
+  it('いまの条件に合わなければそう言い、その場で解除できる', async () => {
+    const user = userEvent.setup()
+    await saveOne(user, 'テスト酒')
+
+    expect(await screen.findByText(/下の一覧には出ていない/)).toBeInTheDocument()
+    expect(screen.getByText('該当 1本 / 全 2本')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '条件を解除して見る' }))
+
+    expect(await screen.findByText('全 2本')).toBeInTheDocument()
+    expect(screen.queryByText(/下の一覧には出ていない/)).toBeNull()
+    expect(screen.getByText('あたらしい酒')).toBeInTheDocument()
+  })
+
+  it('読み直しが済むまでは、条件で隠れていると言わない', async () => {
+    const user = userEvent.setup()
+    listRecordsMock.mockResolvedValue([record({ id: 'a' })])
+    getTablesMock.mockResolvedValue(syntheticTables())
+    createRecordMock.mockResolvedValue(created())
+    render(<App />)
+    await screen.findByText('全 1本')
+    await user.click(screen.getByRole('button', { name: '記録する' }))
+    const dialog = await screen.findByRole('dialog', { name: '記録を追加' })
+    // 読み直しが返ってこない = 一覧にはまだ居ない
+    listRecordsMock.mockReturnValue(new Promise(() => undefined))
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    expect(await screen.findByText(/「あたらしい酒」を保存した/)).toBeInTheDocument()
+    expect(screen.queryByText(/下の一覧には出ていない/)).toBeNull()
+  })
+
+  it('閉じるボタンで消せる', async () => {
+    const user = userEvent.setup()
+    const notice = await saveOne(user, '')
+    const box = notice.closest('[role="status"]')!.parentElement!
+
+    await user.click(within(box).getByRole('button', { name: '閉じる' }))
+    expect(screen.queryByText(/を保存した。/)).toBeNull()
+  })
+
+  // 開いた先で銘柄や日付を直せる。残すと、直した一覧の上に古い名前の知らせが出続ける
+  it('その記録を開いたら消す', async () => {
+    const user = userEvent.setup()
+    await saveOne(user, '')
+
+    await user.click(await screen.findByText('あたらしい酒'))
+    expect(await screen.findByRole('dialog', { name: '記録の詳細' })).toBeInTheDocument()
+    expect(screen.queryByText(/を保存した。/)).toBeNull()
+  })
+
+  it('取り込みの画面を開いたら消す', async () => {
+    const user = userEvent.setup()
+    await saveOne(user, '')
+
+    await user.click(screen.getByRole('button', { name: '取り込み / 書き出し' }))
+    expect(screen.queryByText(/を保存した。/)).toBeNull()
+  })
+
+  it('次の記録を始めたら消す', async () => {
+    const user = userEvent.setup()
+    await saveOne(user, '')
+
+    await user.click(screen.getByRole('button', { name: '記録する' }))
+    expect(screen.queryByText(/を保存した。/)).toBeNull()
+  })
+
+  it('タブを移って戻ったら消えている', async () => {
+    const user = userEvent.setup()
+    await saveOne(user, '')
+    const tabs = [...document.querySelectorAll('nav button')]
+
+    await user.click(tabs.find((button) => button.textContent === '知る')!)
+    await user.click(tabs.find((button) => button.textContent === '記録')!)
+
+    await screen.findByText('全 2本')
+    expect(screen.queryByText(/を保存した。/)).toBeNull()
+  })
+})

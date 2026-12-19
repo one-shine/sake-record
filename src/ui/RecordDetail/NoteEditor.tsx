@@ -14,7 +14,7 @@
 // - **どこに保存するか**。`onSave` / `onDelete` を受け取るだけで IndexedDB を知らない。
 // - **記録1件のメモ**。あれは `SakeRecord.note` で、フォームが持つ(別物)。
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 export type NoteEditorProps = {
   /** 見出しに出す宛先の名前(銘柄名 / 蔵元名) */
@@ -27,6 +27,11 @@ export type NoteEditorProps = {
   onSave: (text: string) => Promise<void>
   /** 押されたら消す */
   onDelete: () => Promise<void>
+  /**
+   * 保存していない文が在るかを親に伝える(B130)。**閉じる・移る操作を持つのは親**なので、
+   * 確認を挟むかどうかもあちらが決める。参照が変わらない関数を渡す(effect の依存になる)。
+   */
+  onUnsavedChange?: (unsaved: boolean) => void
 }
 
 // **宛先が変わったら親が `key` で作り直す。** effect で書きかけを消す形にすると、
@@ -34,19 +39,47 @@ export type NoteEditorProps = {
 // しかも「別の宛先に切り替わった瞬間だけ前の文が入っている」1フレームが作れてしまう。
 
 const FIELD =
-  'mt-1 w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-faint'
+  'mt-1 w-full rounded border border-line-strong bg-field px-2.5 py-1.5 text-base text-ink placeholder:text-ink-faint pointer-fine:text-sm'
 const QUIET_BUTTON =
   'whitespace-nowrap rounded border border-line-strong px-2.5 py-1 text-xs text-ink disabled:opacity-50'
 
-export function NoteEditor({ targetLabel, kindLabel, value, onSave, onDelete }: NoteEditorProps) {
+export function NoteEditor({
+  targetLabel,
+  kindLabel,
+  value,
+  onSave,
+  onDelete,
+  onUnsavedChange,
+}: NoteEditorProps) {
   const fieldId = useId()
   const [draft, setDraft] = useState(value ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const trimmed = draft.trim()
   const saved = value ?? ''
+  /**
+   * 最後に見た保存側の文。**同期は、この欄を開いたあとに保存側を書き換えうる。**
+   * 何も書いていないなら欄を追随させる — させないと、触っていない古い文が「保存していない
+   * 変更」に見え、言われるまま保存すると新しいほうを古い文で上書きする。
+   * 書きかけが在るときは触らない(打った文字を消さない)。
+   */
+  const [seen, setSeen] = useState(saved)
+  if (saved !== seen) {
+    setSeen(saved)
+    if (draft.trim() === seen.trim()) setDraft(saved)
+  }
+
+  const trimmed = draft.trim()
   const dirty = trimmed !== saved.trim()
+  // 空にしただけの状態は数えない。保存済みの文は「消す」を押すまで残るので、失うものが無い
+  const unsaved = dirty && trimmed !== ''
+
+  useEffect(() => {
+    onUnsavedChange?.(unsaved)
+    return () => {
+      onUnsavedChange?.(false)
+    }
+  }, [unsaved, onUnsavedChange])
 
   async function run(action: () => Promise<void>, what: string) {
     setBusy(true)
@@ -86,7 +119,7 @@ export function NoteEditor({ targetLabel, kindLabel, value, onSave, onDelete }: 
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <button
           type="button"
-          disabled={busy || !dirty || trimmed === ''}
+          disabled={busy || !unsaved}
           onClick={() => void run(() => onSave(trimmed), '保存')}
           className={QUIET_BUTTON}
         >
@@ -103,7 +136,7 @@ export function NoteEditor({ targetLabel, kindLabel, value, onSave, onDelete }: 
           </button>
         )}
         {/* **保存されていないことを画面から読める。** 押し忘れを黙って捨てない */}
-        {dirty && trimmed !== '' ? (
+        {unsaved ? (
           <span className="text-xs text-ink-faint">保存していない変更がある</span>
         ) : null}
         {/* 空にしただけでは消えない、と先に言う(押してから気付くより早い) */}
