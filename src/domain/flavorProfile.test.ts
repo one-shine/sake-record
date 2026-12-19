@@ -116,7 +116,16 @@ describe('実データ(さけのわ同梱分)', () => {
   })
 
   it('希少な順の上位5語は銘柄ごとに違う', () => {
-    expect(profile('越乃景虎', 5)).toEqual(['さらり', '安定', 'キリリ', 'ほのか', 'まろやか'])
-    expect(profile('雨後の月', 5)).toEqual(['マスカット', '上品', 'メロン', '綺麗', '余韻'])
+    // **語をリテラルで並べない(B41)。** 出現数が数件動くだけで4位と5位が入れ替わり、
+    // 月次更新が止まる(2026-12 に実際に止まった)。守りたいのは「銘柄の顔になる」ことなので、
+    // 上位が重ならないことと、どの銘柄にも付く語が上位に来ないことで言う
+    const kagetora = profile('越乃景虎', 5)
+    const ugonotsuki = profile('雨後の月', 5)
+    expect(kagetora).toHaveLength(5)
+    expect(ugonotsuki).toHaveLength(5)
+    expect(kagetora.filter((tag) => ugonotsuki.includes(tag))).toEqual([])
+    for (const common of ['甘味', '旨味', '酸味', '辛口']) {
+      expect([...kagetora, ...ugonotsuki]).not.toContain(common)
+    }
   })
 })

@@ -427,8 +427,8 @@ describe('Learn（知る）', () => {
       expect(
         screen.getByText(/タグが無いことは「その味がない」ことを意味しない/),
       ).toBeInTheDocument()
-      expect(screen.getByText(/20語ちょうどの銘柄が2,192件中784件/)).toBeInTheDocument()
-      expect(screen.getByText(/19語の銘柄は11件しかない/)).toBeInTheDocument()
+      expect(screen.getByText(/20語ちょうどの銘柄が2,197件中788件/)).toBeInTheDocument()
+      expect(screen.getByText(/19語の銘柄は13件しかない/)).toBeInTheDocument()
     })
 
     it('上位5語を割合つきで並べる（押しても絞れないことが棒で見える）', async () => {
@@ -475,9 +475,9 @@ describe('Learn（知る）', () => {
     it('蔵の数を県別に出し、47都道府県すべてに蔵があると書く', async () => {
       await openTab('産地')
 
-      expect(screen.getByText(/同梱データに載っている蔵は 1,744/)).toBeInTheDocument()
+      expect(screen.getByText(/同梱データに載っている蔵は 1,746/)).toBeInTheDocument()
       const row = screen.getByText('新潟県').closest('li')
-      expect(row?.textContent).toContain('112')
+      expect(row?.textContent).toContain('113')
       expect(screen.getByText(/47都道府県すべてに蔵がある/)).toBeInTheDocument()
     })
 

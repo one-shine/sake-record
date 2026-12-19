@@ -39,7 +39,7 @@ const ENDPOINTS = [
   { path: 'brands', key: 'brands', out: 'brands', minCount: 3000 },
   { path: 'flavor-charts', key: 'flavorCharts', out: 'flavorCharts', minCount: 1200 },
   { path: 'flavor-tags', key: 'tags', out: 'flavorTags', minCount: 120 },
-  { path: 'brand-flavor-tags', key: 'flavorTags', out: 'brandFlavorTags', minCount: 2700 },
+  { path: 'brand-flavor-tags', key: 'flavorTags', out: 'brandFlavorTags', minCount: 1900 },
 ]
 
 /**
@@ -160,7 +160,10 @@ for (const ep of ENDPOINTS) {
     problems.push(`${ep.path}: レスポンスに配列 "${ep.key}" が無い`)
     continue
   }
-  const countIssue = countProblem(ep, rows.length, previous[ep.out], allowShrink)
+  // **前回と比べるのは同梱する行だけ。** `brandFlavorTags` はタグ0件の銘柄を落として書くので、
+  // 上流の行数(3,075)を前回の同梱行数(2,193)と比べると、数百件減っても門が発火しない
+  const kept = ep.out === 'brandFlavorTags' ? rows.filter(x => x.tagIds?.length) : rows
+  const countIssue = countProblem(ep, kept.length, previous[ep.out], allowShrink)
   if (countIssue !== null) {
     problems.push(countIssue)
     continue
@@ -200,12 +203,11 @@ for (const ep of ENDPOINTS) {
       encoded = rows.map(t => [t.id, t.tag]).sort((x, y) => byId(x[0], y[0]))
       break
     case 'brandFlavorTags':
-      // tagIds が空の銘柄は行ごと落とす。tagIds 内は昇順に揃える。
+      // tagIds が空の銘柄は行ごと落としてある(`kept`)。tagIds 内は昇順に揃える。
       // 上流の並びは不定ではない(2,981行中1,741行が非昇順で、位置0の語の分布も全体と違う)が、
       // 並びの意味を仕様で確認できず、画面は希少度順(B76)で足りるので使わない(B77)。
       // 揃えておくと、上流の並びだけが変わった月に同梱データの差分が出ない。
-      encoded = rows
-        .filter(x => x.tagIds?.length)
+      encoded = kept
         .map(x => [x.brandId, ...[...x.tagIds].sort(byId)])
         .sort((x, y) => byId(x[0], y[0]))
       break
@@ -220,7 +222,7 @@ for (const ep of ENDPOINTS) {
     resolve(OUT_DIR, `${ep.out}.json`),
     JSON.stringify({ copyright: payload.json.copyright ?? 'Sakenowa', rows: encoded }) + '\n',
   )
-  counts[ep.out] = rows.length
+  counts[ep.out] = kept.length
   meta[ep.out] = { etag: payload.etag, lastModified: payload.lastModified }
 }
 

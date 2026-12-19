@@ -3,27 +3,27 @@
   "endpoints": {
     "areas": {
       "etag": "\"e98e9053a1fcfebb90f3359c5a0b4b4c\"",
-      "lastModified": "Fri, 20 Nov 2026 18:33:11 GMT"
+      "lastModified": "Fri, 18 Dec 2026 18:33:14 GMT"
     },
     "breweries": {
-      "etag": "\"f7bf1e78ad9c0d62a85741b690392a7d\"",
-      "lastModified": "Fri, 20 Nov 2026 18:33:16 GMT"
+      "etag": "\"2b75f6cb806c514612ee41ea35840bb1\"",
+      "lastModified": "Fri, 18 Dec 2026 18:33:22 GMT"
     },
     "brands": {
-      "etag": "\"bfca19fcc121ddc9088e914c552a1716\"",
-      "lastModified": "Fri, 20 Nov 2026 18:33:13 GMT"
+      "etag": "\"3a188aaf956fb5e7e1940b107e71ae1e\"",
+      "lastModified": "Fri, 18 Dec 2026 18:33:18 GMT"
     },
     "flavorCharts": {
-      "etag": "\"8cb6c278c529447fecf1720b22718e51\"",
-      "lastModified": "Fri, 20 Nov 2026 18:33:20 GMT"
+      "etag": "\"3a9740575a2554178679dfbd3d4122f5\"",
+      "lastModified": "Fri, 18 Dec 2026 18:33:30 GMT"
     },
     "flavorTags": {
       "etag": "\"276a2c42334535c9e4b2c7634ac9c561\"",
-      "lastModified": "Fri, 20 Nov 2026 18:33:23 GMT"
+      "lastModified": "Fri, 18 Dec 2026 18:33:34 GMT"
     },
     "brandFlavorTags": {
-      "etag": "\"4edcac834effcf28d81b2308a2ed7976\"",
-      "lastModified": "Fri, 20 Nov 2026 18:33:25 GMT"
+      "etag": "\"c9a07f20858a5372603ad6f9bb7d7be9\"",
+      "lastModified": "Fri, 18 Dec 2026 18:33:38 GMT"
     }
   }
 }

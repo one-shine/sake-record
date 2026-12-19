@@ -591,14 +591,20 @@ describe('文字頻度表の構築', () => {
 
 describe('読めた字を絞り込みの鍵にする', () => {
   const narrow = createCharNarrower(tables.brands)
+  /**
+   * どれかの字を含む銘柄の数。**件数をリテラルで持たない(B41)** — 上流が1件足すだけで
+   * 赤くなり月次更新が止まる。実装の索引は通さず、同梱の銘柄名をその場で数える
+   */
+  const brandsContaining = (...chars: string[]) =>
+    brandsJson.rows.filter(([, name]) => chars.some((c) => String(name).includes(c))).length
   const chars = (text: string, limit?: number) => narrow(text, limit).map((c) => c.char)
 
   it('含む銘柄が少ない順に並ぶ(絞り込みが強い順)', () => {
-    // 祭 2件 / 土 9件 / 米 33件。読めた順でも銘柄名の順でもない
+    // 実測(2026-11): 祭 2件 / 土 9件 / 米 33件。読めた順でも銘柄名の順でもない
     expect(narrow('米土祭')).toEqual([
-      { char: '祭', brandCount: 2 },
-      { char: '土', brandCount: 9 },
-      { char: '米', brandCount: 33 },
+      { char: '祭', brandCount: brandsContaining('祭') },
+      { char: '土', brandCount: brandsContaining('土') },
+      { char: '米', brandCount: brandsContaining('米') },
     ])
   })
 
@@ -649,7 +655,10 @@ describe('読めた字を絞り込みの鍵にする', () => {
 
   it('異体字は銘柄マスタ側と同じ形に畳む(`龍` は `竜` として引ける)', () => {
     // 実測で `黒龍` の写真から読めたのは `龍` 1字だけ。畳まないと「マスタに無い字」になって消える
-    expect(narrow('龍')).toEqual([{ char: '竜', brandCount: 41 }])
+    expect(narrow('龍')).toEqual([{ char: '竜', brandCount: brandsContaining('龍', '竜') }])
+    // 両方の字がマスタに在るので、畳まなければ件数が合わない
+    expect(brandsContaining('龍')).toBeGreaterThan(0)
+    expect(brandsContaining('竜')).toBeGreaterThan(0)
   })
 
   // **この節がこの機能の存在理由**。候補の門(`match`)を通らなかった実測の読みが、
